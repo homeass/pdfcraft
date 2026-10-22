@@ -1,7 +1,9 @@
-use super::types::{AddedImage, AddedText};
+use super::types::{AddedImage, AddedText, Family};
 use super::{
-    Content, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedScript, shape_arabic, shape_hebrew, shape_thai,
+    Content, EmbeddedFace, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedCluster, ShapedScript, craft_advance,
+    craft_has, shape_arabic, shape_hebrew, shape_thai,
 };
+use crate::text::is_korean;
 
 pub(super) fn nums(doc: &Document, o: Option<&Object>) -> Vec<f64> {
     o.map(|o| doc.resolve(o)).and_then(|a| a.as_array().map(|a| a.iter().filter_map(Object::as_f64).collect())).unwrap_or_default()
@@ -40,6 +42,8 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
         let rtl_script = para.chars().any(|c| is_arabic(c) || is_hebrew(c));
         let thai = para.chars().any(is_thai);
         let fallback = t.font_resource.is_none() && para.chars().any(is_inter);
+        // Korean is measured from its glyphs too (the standard-14 metrics say nothing about it).
+        let korean = para.chars().any(is_korean);
         if thai
             && !rtl_script
             && let Ok(lines) = thai_lines(t, para, width)
@@ -52,7 +56,8 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
         // sum of its words' and shaping stays linear in the paragraph's length. The space is the
         // paragraph's; a space between Latin words is drawn in the item's font, a few hundredths
         // of an em apart.
-        let measure = |s: &str| if rtl_script || thai || fallback { shaped_width(t, s, rtl) } else { latin_width(t, s) };
+        let shaped = rtl_script || thai || korean || fallback;
+        let measure = |s: &str| if shaped { shaped_width(t, s, rtl) } else { latin_width(t, s) };
         let space = measure(" ");
         let (mut line, mut line_w) = (String::new(), 0.0);
         // Widths add up (the standard-14 widths have no kerning), so each word is measured once
@@ -193,11 +198,12 @@ pub(super) fn is_hebrew(c: char) -> bool {
 /// A supported non-WinAnsi character that uses the bundled Inter face; the existing Arabic,
 /// Hebrew and Thai faces retain priority for their own scripts.
 pub(super) fn is_inter(c: char) -> bool {
-    !is_arabic(c) && !is_hebrew(c) && !is_thai(c) && !is_bidi_control(c) && !c.is_control() && pdfcraft_fonts::shaped_text::latin_fallback(c)
+    !is_arabic(c) && !is_hebrew(c) && !is_thai(c) && !is_korean(c) && !is_bidi_control(c) && !c.is_control() && pdfcraft_fonts::shaped_text::latin_fallback(c)
 }
 
-/// The first character of `t` that neither WinAnsiEncoding nor the available script faces can draw.
-/// Page-content tools refuse such text and the Add-text editor keeps the draft open.
+/// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
+/// with the available script/craft faces. Page-content tools refuse such text; the Add-text editor
+/// keeps it open.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
     if t.font_resource.is_some() {
         return None;
@@ -208,6 +214,14 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
         }
         let rest = AddedText { text: t.text.chars().filter(|c| !is_thai(*c)).collect(), ..t.clone() };
         return first_undrawable(&rest);
+    }
+    // Korean that the Korean faces can't draw (there are none, or none of them has it): they are
+    // the only thing here that draws Hangul.
+    if t.text.chars().any(is_korean) {
+        let faces = korean_faces(t).unwrap_or_default();
+        if let Some(c) = t.text.chars().find(|c| is_korean(*c) && !faces.iter().any(|f| craft_has(f, *c))) {
+            return Some(c);
+        }
     }
     // Arabic or Hebrew that nothing can draw: there's no face, or the face lacks it.
     if let Some(c) =
@@ -230,11 +244,20 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
     })
 }
 
-/// Whether `t` needs the Arabic, Hebrew, or Inter face on the shaped-text path.
+/// Whether `t` needs the Arabic, Hebrew, Inter, or Korean face on the shaped-text path.
 fn shaped_by_a_face(t: &AddedText) -> bool {
     (pdfcraft_fonts::document_arabic_font().is_some() && t.text.chars().any(is_arabic))
         || (pdfcraft_fonts::document_hebrew_font(false).is_some() && t.text.chars().any(is_hebrew))
         || t.text.chars().any(is_inter)
+        || (korean_faces(t).is_ok() && t.text.chars().any(is_korean))
+}
+
+/// The faces that draw an item's Korean, best first: the replacement path's order (the style's
+/// own Kore faces, then the remaining Kore faces, then the Japanese and bundled Latin faces).
+/// Courier has no Korean craft mono face, so it draws the plain (sans) faces like Helvetica.
+pub(super) fn korean_faces(t: &AddedText) -> Result<Vec<&'static EmbeddedFace>, EditError> {
+    crate::text::korean_face_list(t.family == Family::Times, t.bold)
+}
 }
 
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
@@ -286,6 +309,9 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
             let after_hebrew = segments.last().is_some_and(|(kind, _)| *kind == Some(ShapedScript::Hebrew));
             let script = if is_thai(c) {
                 Some(ShapedScript::Thai)
+            } else if is_korean(c) {
+                // Hangul takes its own face; it needs no shaping (one glyph per character, LTR).
+                Some(ShapedScript::Korean)
             } else if is_hebrew(c) || (run_rtl && after_hebrew && !c.is_alphanumeric() && pdfcraft_fonts::hebrew_has(c)) {
                 Some(ShapedScript::Hebrew)
             } else if is_arabic(c) || (run_rtl && !c.is_alphanumeric() && pdfcraft_fonts::arabic_has(c)) {
@@ -330,6 +356,7 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
                     ShapedScript::Latin => {
                         pdfcraft_fonts::shape_latin(&s).map_err(|e| EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &s)))?
                     }
+                    ShapedScript::Korean => shape_korean(t, &s).map_err(|e| korean_error(e, &s))?,
                 };
                 Piece::Shaped(shaped)
             } else if run_rtl {
@@ -371,6 +398,30 @@ pub(super) fn hebrew_error(e: GlyphError, text: &str) -> EditError {
 
 pub(super) fn thai_error(e: GlyphError, text: &str) -> EditError {
     EditError::Invalid(pdfcraft_fonts::shaped_text::thai_message(e, text))
+}
+
+pub(super) fn korean_error(e: GlyphError, text: &str) -> EditError {
+    match e {
+        // The same refusal the replacement path gives: the build has no Korean face.
+        GlyphError::NoFont => crate::text::no_korean_font(),
+        GlyphError::Missing => EditError::Invalid(format!("the Korean font can't show \"{text}\"")),
+        GlyphError::TooComplex => EditError::Invalid(format!("the Korean font's glyphs for \"{text}\" are too complex")),
+    }
+}
+
+/// Korean needs no shaping: syllables are precomposed and jamo stand alone, so each character is
+/// one glyph, drawn left to right. Each character takes the first face in the item's Korean face
+/// list that has it. A cluster's "glyph id" is the character itself, not a face glyph id: the
+/// outline lookup re-derives the face the same way, so glyphs from different fallback faces can
+/// never share an outline.
+fn shape_korean(t: &AddedText, text: &str) -> Result<Vec<ShapedCluster>, GlyphError> {
+    let faces = korean_faces(t).map_err(|_| GlyphError::NoFont)?;
+    let mut out = Vec::new();
+    for c in text.chars() {
+        let Some(advance) = faces.iter().find_map(|f| craft_advance(f, c)) else { return Err(GlyphError::Missing) };
+        out.push(ShapedCluster { script: ShapedScript::Korean, glyphs: vec![(u32::from(c), [0.0, 0.0])], advance, text: c.to_string() });
+    }
+    Ok(out)
 }
 
 /// The box a text item occupies (height from its lines).
