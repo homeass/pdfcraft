@@ -410,6 +410,20 @@ fn font_groups(
         }
     }
     groups.push(STANDARD.into_iter().map(|f| HostFontRow::face(FontPick::Family(f).key(), f.label(), None)).collect());
+    // The face each standard family writes Hangul in: one notice row under the family rows, so
+    // the row names (and their accessible labels) stay the English family names while the Hangul
+    // note still says which craft face the document writer will use. Nothing is added in a build
+    // without Korean faces, which cannot promise a face.
+    let mut notes: Vec<String> = Vec::new();
+    for f in STANDARD {
+        let label = crate::edit_text_ui::family_label(f, false);
+        if label != f.label() {
+            notes.push(label);
+        }
+    }
+    if !notes.is_empty() {
+        groups.push(vec![HostFontRow::notice(notes.join(" · "))]);
+    }
     if sources.is_some() {
         let mut more = vec![
             HostFontRow::action(FontPick::Load.key(), tl!("Load font…").to_string()),
