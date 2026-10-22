@@ -40,7 +40,7 @@ pub(crate) use background::TextBackground;
 use draft::{ParagraphCover, ParagraphText};
 pub use image::{CropMode, ImageAction, ImageSelection};
 pub(crate) use image::{PictureMenu, delete_picture, picture_context, picture_controls, picture_menu, picture_parts, picture_press, user_to_screen};
-pub(crate) use layout::editor_font;
+pub(crate) use layout::{editor_font, family_label};
 #[cfg(test)]
 use layout::{DARK_EDITOR_FILL, contrast, editor_fill, editor_job};
 use layout::{color32, editor_galley, look_of, source_look};
@@ -1348,6 +1348,40 @@ mod tests {
     use craft::ui::primitives::textures::{Revision, TextureState};
     use egui::Color32;
     use pdfcraft_engine::TextAlign::{Center, Right};
+
+    #[test]
+    fn the_korean_face_labels_in_the_font_pickers_follow_the_writer() {
+        use super::layout::family_label;
+        use pdfcraft_engine::FontFamily as F;
+        let note_of = |serif: bool, bold: bool| {
+            let head = if serif || bold {
+                pdfcraft_fonts::document_korean_fonts_for_style(serif, bold).into_iter().next()
+            } else {
+                pdfcraft_fonts::document_korean_font()
+            };
+            head.map(|f| match f.family {
+                "Hakgyoansim Namu" => "Hakgyoansim Namu",
+                "Hakgyoansim Sangjang R" => "Hakgyoansim Sangjang",
+                "Hakgyoansim Chulseokbu TTF" => "Hakgyoansim Chulseokbu",
+                other => other,
+            })
+        };
+        for family in [F::Helvetica, F::Times, F::Courier] {
+            for bold in [false, true] {
+                let want = note_of(family == F::Times, bold);
+                let label = family_label(family, bold);
+                let expected = match &want {
+                    Some(note) => format!("{} ({note})", family.label()),
+                    None => family.label().to_string(),
+                };
+                assert_eq!(label, expected, "{} bold={bold}", family.label());
+            }
+        }
+        // The whole point of the note: a Korean user can see which face writes the Hangul.
+        if let (Some(plain), Some(serif)) = (note_of(false, false), note_of(true, false)) {
+            assert_ne!(plain, serif, "the script and serif faces must read differently");
+        }
+    }
 
     /// A box's text and its rows' alignments, as its history holds them.
     fn typed(text: &str, aligns: &[Option<pdfcraft_engine::TextAlign>]) -> Typed {
