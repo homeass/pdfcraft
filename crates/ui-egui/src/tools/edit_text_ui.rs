@@ -1344,6 +1344,7 @@ pub(crate) fn finished_edit(ed: LineEditor) -> Option<Edit> {
 
 #[cfg(test)]
 mod tests {
+    use super::layout::real_italic;
     use super::*;
     use craft::ui::primitives::textures::{Revision, TextureState};
     use egui::Color32;
@@ -1388,6 +1389,19 @@ mod tests {
             assert_ne!(plain(F::Helvetica), plain(F::Courier), "Courier must not draw the script face too");
             assert_ne!(plain(F::Times), plain(F::Courier), "the serif and sans faces must read differently");
         }
+    }
+
+    #[test]
+    fn the_synthetic_slant_stays_off_for_the_real_italic_faces() {
+        let look =
+            |family: pdfcraft_engine::FontFamily, bold: bool, italic: bool| pdfcraft_engine::AddedText { family, bold, italic, ..Default::default() };
+        use pdfcraft_engine::FontFamily as F;
+        assert!(real_italic(&look(F::Times, false, true)), "Tinos Italic is already slanted");
+        assert!(real_italic(&look(F::Times, true, true)), "Tinos Bold Italic is already slanted");
+        assert!(!real_italic(&look(F::Times, false, false)));
+        assert!(!real_italic(&look(F::Times, true, false)));
+        assert!(!real_italic(&look(F::Helvetica, false, true)), "Inter has no oblique: keep the synthetic lean");
+        assert!(!real_italic(&look(F::Courier, false, true)), "JetBrains Mono has no oblique: keep the synthetic lean");
     }
 
     /// A box's text and its rows' alignments, as its history holds them.
