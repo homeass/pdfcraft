@@ -581,7 +581,16 @@ fn rows(kind: MarkKind, g: &Geometry) -> Vec<Param> {
     let mut rows = Vec::new();
     match kind {
         MarkKind::HeaderFooter => {
-            rows.push(Param::new("font", tl!("Font:"), choice(FACES.iter().map(|(id, f)| ((*id).to_string(), f.label().to_string())), "helvetica")));
+            rows.push(Param::new(
+                "font",
+                tl!("Font:"),
+                choice(
+                    FACES.iter().map(|(id, f)| {
+                        ((*id).to_string(), crate::edit_text_ui::family_label_job(*f, false, egui::FontId::proportional(13.0)).text.clone())
+                    }),
+                    "helvetica",
+                ),
+            ));
             rows.push(Param::number("hf.size", tl!("Size"), 12.0, 0.5, 1).bounds(Some(4.0), Some(72.0)).beside_previous());
             rows.push(Param::new("hf.underline", tl!("Underline"), ParamKind::bool(false)).beside_previous());
             rows.push(Param::new("marks.hf.colour", tl!("Colour"), ParamKind::color(None)).beside_previous());

@@ -40,7 +40,7 @@ pub(crate) use background::TextBackground;
 use draft::{ParagraphCover, ParagraphText};
 pub use image::{CropMode, ImageAction, ImageSelection};
 pub(crate) use image::{PictureMenu, delete_picture, picture_context, picture_controls, picture_menu, picture_parts, picture_press, user_to_screen};
-pub(crate) use layout::{editor_font, family_label};
+pub(crate) use layout::{editor_font, family_label_job};
 #[cfg(test)]
 use layout::{DARK_EDITOR_FILL, contrast, editor_fill, editor_job};
 use layout::{color32, editor_galley, look_of, source_look};
@@ -1349,41 +1349,44 @@ mod tests {
     use egui::Color32;
     use pdfcraft_engine::TextAlign::{Center, Right};
 
+    /// The job's Hangul run must name the very face the writer picks for the row, so
+    /// `fonts::ui_fonts` resolves it to that face's own data; without the faces there is one run
+    /// and no promise.
     #[test]
-    fn the_korean_face_labels_in_the_font_pickers_follow_the_writer() {
-        use super::layout::family_label;
+    fn the_picker_note_is_drawn_in_the_face_it_names() {
         use pdfcraft_engine::FontFamily as F;
-        let note_of = |family: F, bold: bool| {
-            let serif = family == F::Times;
-            let head = if serif || bold || family == F::Courier {
-                pdfcraft_fonts::document_korean_fonts_for_style(serif, bold).into_iter().next()
-            } else {
-                pdfcraft_fonts::document_korean_font()
-            };
-            head.map(|f| match f.family {
-                "Hakgyoansim Namu" => "Hakgyoansim Namu",
-                "Hakgyoansim Sangjang R" => "Hakgyoansim Sangjang",
-                "Hakgyoansim Chulseokbu TTF" => "Hakgyoansim Chulseokbu",
-                other => other,
-            })
-        };
+        let body = egui::FontId::proportional(13.0);
+        let defs = crate::fonts::ui_fonts(crate::i18n::Lang::EN).stack().flat_definitions();
         for family in [F::Helvetica, F::Times, F::Courier] {
             for bold in [false, true] {
-                let want = note_of(family, bold);
-                let label = family_label(family, bold);
-                let expected = match &want {
-                    Some(note) => format!("{} ({note})", family.label()),
-                    None => family.label().to_string(),
+                let serif = family == F::Times;
+                let head = if serif || bold || family == F::Courier {
+                    pdfcraft_fonts::document_korean_fonts_for_style(serif, bold).into_iter().next()
+                } else {
+                    pdfcraft_fonts::document_korean_font()
                 };
-                assert_eq!(label, expected, "{} bold={bold}", family.label());
+                let job = family_label_job(family, bold, body.clone());
+                match head {
+                    Some(head) => {
+                        assert_eq!(job.sections.len(), 2, "{} bold={bold}: Latin run plus note", family.label());
+                        let want = egui::FontFamily::Name(head.name().into());
+                        assert_eq!(job.sections[1].format.font_id.family, want, "{} bold={bold}", family.label());
+                        assert_eq!(job.sections[0].format.font_id, body);
+                        // The named family must exist, or egui would silently draw the note in the
+                        // fallback it was meant to avoid.
+                        assert!(defs.families.contains_key(&want), "{} bold={bold}: not registered", family.label());
+                    }
+                    None => assert_eq!(job.sections.len(), 1, "{} bold={bold}: no face to promise", family.label()),
+                }
             }
         }
-        // The whole point of the note: a Korean user can see which face writes the Hangul, and
-        // the three plain rows must read differently — no family shares its face with another.
-        if let (Some(plain), Some(serif), Some(mono)) = (note_of(F::Helvetica, false), note_of(F::Times, false), note_of(F::Courier, false)) {
-            assert_ne!(plain, serif, "the script and serif faces must read differently");
-            assert_ne!(plain, mono, "Courier must not draw the script face too");
-            assert_ne!(serif, mono, "the serif and sans faces must read differently");
+        // The whole point of the note: the three plain rows must read differently, so no family
+        // shares its face with another.
+        let plain = |f: F| family_label_job(f, false, body.clone()).text.clone();
+        if pdfcraft_fonts::document_korean_font().is_some() {
+            assert_ne!(plain(F::Helvetica), plain(F::Times), "the script and serif faces must read differently");
+            assert_ne!(plain(F::Helvetica), plain(F::Courier), "Courier must not draw the script face too");
+            assert_ne!(plain(F::Times), plain(F::Courier), "the serif and sans faces must read differently");
         }
     }
 

@@ -15,6 +15,8 @@ use craft::behavior::EditEvent;
 #[cfg(not(target_arch = "wasm32"))]
 use craft::font_manager::picker::{HostFontGroup, HostFontRow};
 #[cfg(not(target_arch = "wasm32"))]
+use craft::ui::fonts::FontRef;
+#[cfg(not(target_arch = "wasm32"))]
 use craft::text::ui::character::FontPickerSource;
 use craft::text::ui::character::{
     BaselinePosition, CharacterChange, CharacterValues, FormatControl, FormatText, FormatTextChange, FormatTextOutput, LineSpacing, ParagraphChange,
@@ -409,16 +411,30 @@ fn font_groups(
             groups.push(page);
         }
     }
-    groups.push(STANDARD.into_iter().map(|f| HostFontRow::face(FontPick::Family(f).key(), f.label(), None)).collect());
-    // The face each standard family writes Hangul in: one notice row under the family rows, so
-    // the row names (and their accessible labels) stay the English family names while the Hangul
-    // note still says which craft face the document writer will use. Nothing is added in a build
-    // without Korean faces, which cannot promise a face.
+    // Each standard family's row keeps its English name (the accessible label tests and screen
+    // readers rely on) while its sample is drawn in the very craft face that writes its Hangul, so
+    // the picker shows the face it names instead of the generic script fallback.
+    groups.push(
+        STANDARD
+            .into_iter()
+            .map(|f| {
+                let sample = crate::edit_text_ui::family_label_job(f, false, egui::FontId::proportional(13.0))
+                    .sections
+                    .get(1)
+                    .and_then(|s| match &s.format.font_id.family {
+                        egui::FontFamily::Name(name) => Some(FontRef::named(name)),
+                        _ => None,
+                    });
+                HostFontRow::face(FontPick::Family(f).key(), f.label(), sample)
+            })
+            .collect(),
+    );
+    // The bracketed Hangul note itself, in one notice row under the family rows.
     let mut notes: Vec<String> = Vec::new();
     for f in STANDARD {
-        let label = crate::edit_text_ui::family_label(f, false);
-        if label != f.label() {
-            notes.push(label);
+        let note = crate::edit_text_ui::family_label_job(f, false, egui::FontId::proportional(13.0)).text.clone();
+        if note != f.label() {
+            notes.push(note);
         }
     }
     if !notes.is_empty() {
