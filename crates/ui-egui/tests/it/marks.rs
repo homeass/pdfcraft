@@ -191,11 +191,16 @@ fn header_and_footer_dialog_draws_in_the_chosen_face() {
     let mut h = harness();
     assert!(h.execute("edit.header_footer"));
     h.steps(3);
-    let font = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Font");
-    assert_eq!(font.value().as_deref(), Some("Helvetica"));
+    // The picker may name the Korean face each family writes Hangul in, so a build that ships
+    // the Kore faces reads "Helvetica (Hakgyoansim Namu)" — match the family word so the test
+    // holds with and without the faces.
+    let font = h
+        .query_all_by_role(egui::accesskit::Role::ComboBox)
+        .find(|n| n.value().is_some_and(|v| v.starts_with("Helvetica")))
+        .expect("the font combo box");
     font.click();
     h.steps(2);
-    h.get_by_label("Times").click();
+    h.query_all_by_label("Times").next().expect("the Times row").click();
     h.steps(2);
     type_into(&mut h, BOX_LABELS[0], "Serif");
     h.get_by_label("OK").click();
