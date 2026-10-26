@@ -192,7 +192,7 @@ fn header_and_footer_dialog_draws_in_the_chosen_face() {
     assert!(h.execute("edit.header_footer"));
     h.steps(3);
     // The picker may name the Korean face each family writes Hangul in, so a build that ships
-    // the Kore faces reads "Helvetica (Hakgyoansim Namu)" — match the family word so the test
+    // the Kore faces reads "Helvetica (NanumGothic)" — match the family word so the test
     // holds with and without the faces.
     let font = h
         .query_all_by_role(egui::accesskit::Role::ComboBox)
