@@ -41,11 +41,12 @@ fn fixture() -> Vec<u8> {
 }
 
 fn harness() -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
-        let mut app = PdfCraftApp::new();
-        app.set_option("language", "en").unwrap();
-        app.open_bytes("text.pdf", None, fixture()).unwrap();
-        app.set_option("zoom", "150").unwrap();
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        support::install_runtime(&cc.egui_ctx);
+        let mut app = PdfCraftApp::new(&cc.egui_ctx);
+        app.set_option(&cc.egui_ctx, "language", "en").unwrap();
+        app.open_bytes(&cc.egui_ctx, "text.pdf", None, fixture()).unwrap();
+        app.set_option(&cc.egui_ctx, "zoom", "150").unwrap();
         app
     });
     support::settle(&mut h);
@@ -115,12 +116,13 @@ fn the_paragraph_editor_appends_input_method_commits_at_the_caret() {
         return;
     }
     let mut h = harness();
-    assert!(h.state_mut().execute("edit.edit_text"));
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().execute(&ctx, "edit.edit_text"));
     h.run_steps(2);
     let point = page_point(&h, 0.2, 0.473);
     click(&mut h, point);
     h.run_steps(3);
-    let opened = h.state().views[0].line_editor.clone().expect("the click opens the page's paragraph");
+    let opened = h.state().views[0].session.line_editor.clone().expect("the click opens the page's paragraph");
     assert_eq!(opened.text, "Page 1", "the click opened the page's own paragraph");
     let id = focused_text_edit(&h, "the paragraph editor");
     // An empty paragraph makes every committed syllable the whole draft, so the caret index is
@@ -128,16 +130,16 @@ fn the_paragraph_editor_appends_input_method_commits_at_the_caret() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.key_press(Key::Backspace);
     h.run_steps(2);
-    assert_eq!(h.state().views[0].line_editor.as_ref().map(|e| e.text.as_str()), Some(""), "the draft is cleared");
+    assert_eq!(h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()), Some(""), "the draft is cleared");
     assert_eq!(caret(&h, id), 0, "the caret is at the start of the empty paragraph");
 
     let first = compose(&mut h, "한", "first syllable");
-    assert_eq!(h.state().views[0].line_editor.as_ref().map(|e| e.text.as_str()), Some("한"), "the committed syllable is in the draft");
+    assert_eq!(h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()), Some("한"), "the committed syllable is in the draft");
     assert_eq!(caret(&h, id), 1, "the caret follows the committed syllable");
 
     let second = compose(&mut h, "가", "second syllable");
     assert_eq!(
-        h.state().views[0].line_editor.as_ref().map(|e| e.text.as_str()),
+        h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()),
         Some("한가"),
         "the second commit appends; it must not replace the first"
     );
@@ -145,7 +147,7 @@ fn the_paragraph_editor_appends_input_method_commits_at_the_caret() {
 
     h.event(egui::Event::Text("a".into()));
     h.run_steps(2);
-    assert_eq!(h.state().views[0].line_editor.as_ref().map(|e| e.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
+    assert_eq!(h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
     assert_eq!(caret(&h, id), 3);
 
     let interruptions: Vec<bool> = first.into_iter().chain(second).collect();
@@ -160,23 +162,24 @@ fn the_added_text_editor_appends_input_method_commits_at_the_caret() {
         return;
     }
     let mut h = harness();
-    assert!(h.state_mut().execute("edit.text"));
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().execute(&ctx, "edit.text"));
     h.run_steps(2);
     let point = page_point(&h, 0.3, 0.15);
     click(&mut h, point);
     h.run_steps(3);
-    let draft = h.state().views[0].content.draft.as_ref().expect("the click starts an added-text box");
+    let draft = h.state().views[0].session.content.draft.as_ref().expect("the click starts an added-text box");
     assert!(draft.text.is_empty(), "a new added-text box starts empty");
     let id = focused_text_edit(&h, "the Add text editor");
     assert_eq!(caret(&h, id), 0);
 
     let first = compose(&mut h, "한", "first syllable");
-    assert_eq!(h.state().views[0].content.draft.as_ref().map(|d| d.text.as_str()), Some("한"), "the committed syllable is in the box");
+    assert_eq!(h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()), Some("한"), "the committed syllable is in the box");
     assert_eq!(caret(&h, id), 1, "the caret follows the committed syllable");
 
     let second = compose(&mut h, "가", "second syllable");
     assert_eq!(
-        h.state().views[0].content.draft.as_ref().map(|d| d.text.as_str()),
+        h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()),
         Some("한가"),
         "the second commit appends; it must not replace the first"
     );
@@ -184,7 +187,7 @@ fn the_added_text_editor_appends_input_method_commits_at_the_caret() {
 
     h.event(egui::Event::Text("a".into()));
     h.run_steps(2);
-    assert_eq!(h.state().views[0].content.draft.as_ref().map(|d| d.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
+    assert_eq!(h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
     assert_eq!(caret(&h, id), 3);
 
     let interruptions: Vec<bool> = first.into_iter().chain(second).collect();

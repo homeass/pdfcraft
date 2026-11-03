@@ -49,6 +49,83 @@ fn own_face(platform: FontPolicyPlatform, name: &str, bytes: &'static [u8]) -> F
     FontData::from_static(bytes).tweak(primary_tweak(platform, name))
 }
 
+/// The Korean writer heads, in fallback order with no duplicates: the script face the writer
+/// saves (NanumGothic), then the serif/sans and weight's own faces. The interface registers each
+/// as a named family keyed by its font-data name, so a picker note or preview can draw Hangul in
+/// exactly the face the document will keep.
+fn korean_heads() -> Vec<&'static pdfcraft_fonts::EmbeddedFace> {
+    let mut heads: Vec<&'static pdfcraft_fonts::EmbeddedFace> = Vec::new();
+    let mut add = |face: Option<&'static pdfcraft_fonts::EmbeddedFace>| {
+        if let Some(f) = face
+            && !heads.iter().any(|h| std::ptr::eq(*h, f))
+        {
+            heads.push(f);
+        }
+    };
+    add(pdfcraft_fonts::document_korean_font());
+    for serif in [false, true] {
+        for bold in [false, true] {
+            add(pdfcraft_fonts::document_korean_fonts_for_style(serif, bold).into_iter().next());
+        }
+    }
+    heads
+}
+
+/// The Korean face the document writer selects for a paragraph of `family` and `bold`: the same
+/// decision as the engine's `korean_face_list` (`crates/edit/src/text/fallback.rs`). Plain
+/// Helvetica keeps the default script face; Times, Courier and bold text take the style's own
+/// face, with the remaining faces behind them.
+pub(crate) fn korean_writer_face(
+    family: pdfcraft_engine::FontFamily,
+    bold: bool,
+) -> Option<&'static pdfcraft_fonts::EmbeddedFace> {
+    let serif = family == pdfcraft_engine::FontFamily::Times;
+    if family == pdfcraft_engine::FontFamily::Helvetica && !bold {
+        pdfcraft_fonts::document_korean_font()
+    } else {
+        pdfcraft_fonts::document_korean_fonts_for_style(serif, bold).into_iter().next()
+    }
+}
+
+/// The named family that lays `latin`'s text out in its usual preview face and draws characters
+/// that face lacks (Hangul) with `head`.
+pub(crate) fn korean_preview_family(
+    latin: &egui::FontFamily,
+    head: &pdfcraft_fonts::EmbeddedFace,
+) -> egui::FontFamily {
+    let latin = match latin {
+        egui::FontFamily::Proportional => "sans".to_owned(),
+        egui::FontFamily::Monospace => "mono".to_owned(),
+        egui::FontFamily::Name(name) => name.to_string(),
+    };
+    egui::FontFamily::Name(format!("preview-korean-{}-{latin}", head.name().replace(' ', "")).into())
+}
+
+/// The face data of a craft-fonts face, on the interface baseline.
+fn craft_data(face: &pdfcraft_fonts::EmbeddedFace) -> FontData {
+    on_interface_baseline(FontData { index: face.index, ..FontData::from_static(face.bytes) })
+}
+
+/// The Latin preview faces, by the family [`korean_preview_family`] names and the data they draw
+/// with: the same faces the old theme registered for the editor, picker and Header & Footer.
+fn latin_preview_faces(platform: FontPolicyPlatform) -> Vec<(&'static str, FontData, egui::FontFamily)> {
+    let tinos = |style: &str| {
+        pdfcraft_fonts::CRAFT_FONTS
+            .iter()
+            .find(|f| f.family == "Tinos" && f.style == style)
+            .map_or(pdfcraft_fonts::INTER_REGULAR, |f| f.bytes)
+    };
+    vec![
+        ("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), egui::FontFamily::Proportional),
+        ("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), egui::FontFamily::Monospace),
+        ("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), egui::FontFamily::Name("semibold".into())),
+        ("Tinos", own_face(platform, "Tinos", tinos("Regular")), egui::FontFamily::Name("serif".into())),
+        ("Tinos-Bold", own_face(platform, "Tinos-Bold", tinos("Bold")), egui::FontFamily::Name("serif-bold".into())),
+        ("Tinos-Italic", own_face(platform, "Tinos-Italic", tinos("Italic")), egui::FontFamily::Name("serif-italic".into())),
+        ("Tinos-BoldItalic", own_face(platform, "Tinos-BoldItalic", tinos("BoldItalic")), egui::FontFamily::Name("serif-bold-italic".into())),
+    ]
+}
+
 /// The interface font stack for `lang`: Inter and JetBrains Mono first, then the craft-fonts faces
 /// (none without `CRAFT_FONTS_DIR`) and installed system fonts on demand, unless
 /// `PDFCRAFT_SYSTEM_FONTS=0`. Install it with [`UiFonts::install`] when the language changes.
@@ -62,7 +139,7 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
     let mut emoji = Emoji::default();
     emoji.monochrome = noto_emoji();
-    let fonts = UiFonts::new(&SCRIPTS)
+    let mut fonts = UiFonts::new(&SCRIPTS)
         .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
         .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
         .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
@@ -78,6 +155,27 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
         .languages(&codes)
         .ui_language(lang.code())
         .cjk_rows(CjkRows::Grow);
+    // The faces the Korean writer selects become named families, so a picker note is drawn in the
+    // very face it names; and one preview family per Latin preview face and Korean head, so the
+    // editor draws Hangul with the face the document keeps while Latin stays in its usual face.
+    let heads = korean_heads();
+    if !heads.is_empty() {
+        let latin = latin_preview_faces(platform);
+        for head in &heads {
+            let mut previews: Vec<FontRef> = Vec::with_capacity(latin.len());
+            for (name, data, family) in &latin {
+                let preview = korean_preview_family(family, head);
+                if let egui::FontFamily::Name(preview) = &preview {
+                    let reference = FontRef::named(preview);
+                    fonts = fonts.app_face(name, data.clone(), &[reference.clone()]);
+                    previews.push(reference);
+                }
+            }
+            let mut families = vec![FontRef::named(&head.name())];
+            families.extend(previews);
+            fonts = fonts.app_face(&head.name(), craft_data(head), &families);
+        }
+    }
     let fonts = match os_locale() {
         Some(locale) => fonts.os_locale(&locale),
         None => fonts,
