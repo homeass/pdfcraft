@@ -4,7 +4,7 @@ use super::layout::{
 };
 use super::types::{AddedText, Align, Family, Ink};
 use super::{
-    Content, EmbeddedFace, Dict, Document, EditError, GlyphError, GlyphOutline, Object, PdfString, ShapedCluster, ShapedScript, align_code, check,
+    Content, Dict, Document, EditError, EmbeddedFace, GlyphError, GlyphOutline, Object, PdfString, ShapedCluster, ShapedScript, align_code, check,
     check_on_top, craft_advance, craft_has, japanese_glyph_from, literal, matrix_number, n, page_list, place_tagged, shaped_glyph, win_ansi,
 };
 use crate::text::is_korean;

@@ -75,10 +75,7 @@ fn korean_heads() -> Vec<&'static pdfcraft_fonts::EmbeddedFace> {
 /// decision as the engine's `korean_face_list` (`crates/edit/src/text/fallback.rs`). Plain
 /// Helvetica keeps the default script face; Times, Courier and bold text take the style's own
 /// face, with the remaining faces behind them.
-pub(crate) fn korean_writer_face(
-    family: pdfcraft_engine::FontFamily,
-    bold: bool,
-) -> Option<&'static pdfcraft_fonts::EmbeddedFace> {
+pub(crate) fn korean_writer_face(family: pdfcraft_engine::FontFamily, bold: bool) -> Option<&'static pdfcraft_fonts::EmbeddedFace> {
     let serif = family == pdfcraft_engine::FontFamily::Times;
     if family == pdfcraft_engine::FontFamily::Helvetica && !bold {
         pdfcraft_fonts::document_korean_font()
@@ -89,10 +86,7 @@ pub(crate) fn korean_writer_face(
 
 /// The named family that lays `latin`'s text out in its usual preview face and draws characters
 /// that face lacks (Hangul) with `head`.
-pub(crate) fn korean_preview_family(
-    latin: &egui::FontFamily,
-    head: &pdfcraft_fonts::EmbeddedFace,
-) -> egui::FontFamily {
+pub(crate) fn korean_preview_family(latin: &egui::FontFamily, head: &pdfcraft_fonts::EmbeddedFace) -> egui::FontFamily {
     let latin = match latin {
         egui::FontFamily::Proportional => "sans".to_owned(),
         egui::FontFamily::Monospace => "mono".to_owned(),
@@ -110,15 +104,29 @@ fn craft_data(face: &pdfcraft_fonts::EmbeddedFace) -> FontData {
 /// with: the same faces the old theme registered for the editor, picker and Header & Footer.
 fn latin_preview_faces(platform: FontPolicyPlatform) -> Vec<(&'static str, FontData, egui::FontFamily)> {
     let tinos = |style: &str| {
-        pdfcraft_fonts::CRAFT_FONTS
-            .iter()
-            .find(|f| f.family == "Tinos" && f.style == style)
-            .map_or(pdfcraft_fonts::INTER_REGULAR, |f| f.bytes)
+        pdfcraft_fonts::CRAFT_FONTS.iter().find(|f| f.family == "Tinos" && f.style == style).map_or(pdfcraft_fonts::INTER_REGULAR, |f| f.bytes)
     };
     vec![
         ("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), egui::FontFamily::Proportional),
         ("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), egui::FontFamily::Monospace),
         ("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), egui::FontFamily::Name("semibold".into())),
+        ("Tinos", own_face(platform, "Tinos", tinos("Regular")), egui::FontFamily::Name("serif".into())),
+        ("Tinos-Bold", own_face(platform, "Tinos-Bold", tinos("Bold")), egui::FontFamily::Name("serif-bold".into())),
+        ("Tinos-Italic", own_face(platform, "Tinos-Italic", tinos("Italic")), egui::FontFamily::Name("serif-italic".into())),
+        ("Tinos-BoldItalic", own_face(platform, "Tinos-BoldItalic", tinos("BoldItalic")), egui::FontFamily::Name("serif-bold-italic".into())),
+    ]
+}
+
+/// The Tinos serif families the paragraph editor, the font picker and the Header & Footer preview
+/// use for Times: Tinos is metric-compatible with Times New Roman, so the preview's line breaks
+/// and widths match the standard-14 Times the engine commits to the PDF. The bytes come from the
+/// craft-fonts build input; without them the families keep their names and draw with Inter, as
+/// before the serif existed.
+fn serif_faces(platform: FontPolicyPlatform) -> Vec<(&'static str, FontData, egui::FontFamily)> {
+    let tinos = |style: &str| {
+        pdfcraft_fonts::CRAFT_FONTS.iter().find(|f| f.family == "Tinos" && f.style == style).map_or(pdfcraft_fonts::INTER_REGULAR, |f| f.bytes)
+    };
+    vec![
         ("Tinos", own_face(platform, "Tinos", tinos("Regular")), egui::FontFamily::Name("serif".into())),
         ("Tinos-Bold", own_face(platform, "Tinos-Bold", tinos("Bold")), egui::FontFamily::Name("serif-bold".into())),
         ("Tinos-Italic", own_face(platform, "Tinos-Italic", tinos("Italic")), egui::FontFamily::Name("serif-italic".into())),
@@ -139,9 +147,18 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
     let mut emoji = Emoji::default();
     emoji.monochrome = noto_emoji();
-    let mut fonts = UiFonts::new(&SCRIPTS)
+    let mut font_builder = UiFonts::new(&SCRIPTS);
+    for (name, data, family) in serif_faces(platform) {
+        if let egui::FontFamily::Name(family) = &family {
+            font_builder = font_builder.app_face(name, data, &[FontRef::named(family)]).family(Family::named(family));
+        }
+    }
+    let serif_refs: Vec<FontRef> = ["serif", "serif-bold", "serif-italic", "serif-bold-italic"].into_iter().map(FontRef::named).collect();
+    let mut inter_families = vec![proportional.clone(), monospace.clone()];
+    inter_families.extend(serif_refs);
+    let mut fonts = font_builder
         .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
-        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
+        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &inter_families)
         .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
         .app_face("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), std::slice::from_ref(&semibold))
         .family(Family::named(MEDIUM).weight(500))
@@ -167,13 +184,15 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
                 let preview = korean_preview_family(family, head);
                 if let egui::FontFamily::Name(preview) = &preview {
                     let reference = FontRef::named(preview);
-                    fonts = fonts.app_face(name, data.clone(), &[reference.clone()]);
+                    // The app face is the Latin run; the head app face (below) is the Hangul
+                    // fallback; the declared family keeps the pair a real family at regular weight.
+                    fonts = fonts.app_face(name, data.clone(), std::slice::from_ref(&reference)).family(Family::named(preview));
                     previews.push(reference);
                 }
             }
             let mut families = vec![FontRef::named(&head.name())];
             families.extend(previews);
-            fonts = fonts.app_face(&head.name(), craft_data(head), &families);
+            fonts = fonts.app_face(&head.name(), craft_data(head), &families).family(Family::named(&head.name()));
         }
     }
     let fonts = match os_locale() {
@@ -260,6 +279,39 @@ mod tests {
             } else {
                 assert_eq!(windows, FontTweak::default(), "Windows {name}");
             }
+        }
+    }
+
+    /// The serif families the paragraph editor, font picker and Header & Footer preview use are
+    /// registered with the Tinos bytes when the craft-fonts input ships them and with the bundled
+    /// Inter when it does not: the preview never loses the family, only the face.
+    #[test]
+    fn the_serif_families_are_registered_and_resolve() {
+        let defs = ui_fonts(crate::i18n::Lang::EN).stack().flat_definitions();
+        let tinos = |style: &str| pdfcraft_fonts::CRAFT_FONTS.iter().find(|f| f.family == "Tinos" && f.style == style).map(|f| f.bytes);
+        for (family, name, style) in [
+            ("serif", "Tinos", "Regular"),
+            ("serif-bold", "Tinos-Bold", "Bold"),
+            ("serif-italic", "Tinos-Italic", "Italic"),
+            ("serif-bold-italic", "Tinos-BoldItalic", "BoldItalic"),
+        ] {
+            let want = tinos(style).unwrap_or(pdfcraft_fonts::INTER_REGULAR);
+            assert_eq!(defs.font_data[name].font.as_ref().as_ref(), want, "{family}");
+            assert_eq!(defs.families[&FontFamily::Name(family.into())][0], name, "{family}");
+        }
+        let mut fonts = Fonts::new(TextOptions::default(), defs);
+        for family in ["serif", "serif-bold", "serif-italic", "serif-bold-italic"] {
+            assert!(fonts.has_glyphs(&FontId::new(12.0, FontFamily::Name(family.into())), "Times"), "{family}");
+        }
+    }
+
+    /// Every Korean face the writer selects is a named family, so a picker's bracketed Hangul note
+    /// resolves to the very face it names instead of the generic script fallback.
+    #[test]
+    fn the_korean_writer_heads_are_named_families() {
+        let defs = ui_fonts(crate::i18n::Lang::EN).stack().flat_definitions();
+        for face in korean_heads() {
+            assert!(defs.families.contains_key(&FontFamily::Name(face.name().into())), "{} is not registered", face.name());
         }
     }
 

@@ -15,8 +15,6 @@ use craft::behavior::EditEvent;
 #[cfg(not(target_arch = "wasm32"))]
 use craft::font_manager::picker::{HostFontGroup, HostFontRow};
 #[cfg(not(target_arch = "wasm32"))]
-use craft::ui::fonts::FontRef;
-#[cfg(not(target_arch = "wasm32"))]
 use craft::text::ui::character::FontPickerSource;
 use craft::text::ui::character::{
     BaselinePosition, CharacterChange, CharacterValues, FormatControl, FormatText, FormatTextChange, FormatTextOutput, LineSpacing, ParagraphChange,
@@ -24,6 +22,8 @@ use craft::text::ui::character::{
 };
 use craft::theme::Rgba;
 use craft::ui::contract::ShowContainer as _;
+#[cfg(not(target_arch = "wasm32"))]
+use craft::ui::fonts::FontRef;
 use craft::ui::runtime::env::Label;
 use craft::ui::sections::Section;
 use pdfcraft_engine::text_script::Script;
@@ -418,12 +418,12 @@ fn font_groups(
         STANDARD
             .into_iter()
             .map(|f| {
-                let sample = crate::edit_text_ui::family_label_job(f, false, egui::FontId::proportional(13.0))
-                    .sections
-                    .get(1)
-                    .and_then(|s| match &s.format.font_id.family {
-                        egui::FontFamily::Name(name) => Some(FontRef::named(name)),
-                        _ => None,
+                let sample =
+                    crate::edit_text_ui::family_label_job(f, false, egui::FontId::proportional(13.0)).sections.get(1).and_then(|s| {
+                        match &s.format.font_id.family {
+                            egui::FontFamily::Name(name) => Some(FontRef::named(name)),
+                            _ => None,
+                        }
                     });
                 HostFontRow::face(FontPick::Family(f).key(), f.label(), sample)
             })

@@ -69,19 +69,26 @@ fn click(h: &mut Harness<'static, PdfCraftApp>, p: Pos2) {
     h.run_steps(3);
 }
 
-/// The focused widget, checked to be the document text editor `what` and to own the IME context.
+/// The focused widget, checked to own the IME context. The paragraph and Add-text editors are the
+/// framework's `TextEditor`s (not `egui::TextEdit`), so the check is the input-method owner, and
+/// the draft's own selection is read through [`caret`].
 fn focused_text_edit(h: &Harness<'static, PdfCraftApp>, what: &str) -> egui::Id {
     let id = h.ctx.memory(|m| m.focused()).unwrap_or_else(|| panic!("{what}: no widget has the keyboard"));
-    assert!(egui::TextEdit::load_state(&h.ctx, id).is_some(), "{what}: the focused widget is not a text editor");
     let ime = h.output().platform_output.ime.as_ref().unwrap_or_else(|| panic!("{what}: the focused editor advertises no input method"));
     assert_eq!(ime.owner, id, "{what}: the input method context belongs to another widget");
     id
 }
 
-/// The primary caret of the text editor `id`, in characters.
-fn caret(h: &Harness<'static, PdfCraftApp>, id: egui::Id) -> usize {
-    let state = egui::TextEdit::load_state(&h.ctx, id).unwrap_or_else(|| panic!("no text editor state"));
-    state.cursor.char_range().unwrap_or_else(|| panic!("the text editor has no caret")).primary.index.0
+/// The caret of whichever document editor is open, in characters.
+fn caret(h: &Harness<'static, PdfCraftApp>, _id: egui::Id) -> usize {
+    let state = h.state();
+    if let Some(ed) = state.views.first().and_then(|v| v.session.line_editor.as_ref()) {
+        return ed.selection.map_or(ed.text.chars().count(), |selection| selection.caret);
+    }
+    if let Some(draft) = state.views.first().and_then(|v| v.session.content.draft.as_ref()) {
+        return draft.selection.map_or(draft.text.chars().count(), |selection| selection.caret);
+    }
+    panic!("no document editor is open")
 }
 
 /// One syllable as an input method delivers it: the pre-edit for a frame, then the commit for a
@@ -147,7 +154,11 @@ fn the_paragraph_editor_appends_input_method_commits_at_the_caret() {
 
     h.event(egui::Event::Text("a".into()));
     h.run_steps(2);
-    assert_eq!(h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
+    assert_eq!(
+        h.state().views[0].session.line_editor.as_ref().map(|e| e.text.as_str()),
+        Some("한가a"),
+        "a Latin key after a commit lands at the end"
+    );
     assert_eq!(caret(&h, id), 3);
 
     let interruptions: Vec<bool> = first.into_iter().chain(second).collect();
@@ -187,7 +198,11 @@ fn the_added_text_editor_appends_input_method_commits_at_the_caret() {
 
     h.event(egui::Event::Text("a".into()));
     h.run_steps(2);
-    assert_eq!(h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()), Some("한가a"), "a Latin key after a commit lands at the end");
+    assert_eq!(
+        h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()),
+        Some("한가a"),
+        "a Latin key after a commit lands at the end"
+    );
     assert_eq!(caret(&h, id), 3);
 
     let interruptions: Vec<bool> = first.into_iter().chain(second).collect();
