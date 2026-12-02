@@ -40,10 +40,10 @@ pub(crate) use background::TextBackground;
 use draft::{ParagraphCover, ParagraphText};
 pub use image::{CropMode, ImageAction, ImageSelection};
 pub(crate) use image::{PictureMenu, delete_picture, picture_context, picture_controls, picture_menu, picture_parts, picture_press, user_to_screen};
-pub(crate) use layout::{editor_font, family_label_job, preview_family};
 #[cfg(test)]
 use layout::{DARK_EDITOR_FILL, contrast, editor_fill, editor_job};
 use layout::{color32, editor_galley, look_of, source_look};
+pub(crate) use layout::{editor_font, family_label_job, preview_family};
 
 /// What an edit box shows text for: a page paragraph, or text added in this session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1349,6 +1349,49 @@ mod tests {
     use craft::ui::primitives::textures::{Revision, TextureState};
     use egui::Color32;
     use pdfcraft_engine::TextAlign::{Center, Right};
+
+    /// The inline editor previews Hangul with the face the document writer will save, not the
+    /// face the fallback stack lists first: plain Helvetica is NanumGothic, Times is Sangjang R,
+    /// Courier is Chulseokbu Light, and bold takes Chulseokbu Bold (Times bold keeps Sangjang).
+    /// A matching glyph in the face's own registered family proves which face won; the three
+    /// plain families must use three different faces.
+    #[test]
+    fn the_editor_preview_draws_hangul_with_the_written_korean_face() {
+        use egui::epaint::text::{Fonts, TextOptions};
+        use egui::{Color32, FontFamily, FontId};
+        use pdfcraft_engine::FontFamily as F;
+        if crate::fonts::korean_writer_face(F::Helvetica, false).is_none() {
+            eprintln!("skipping the_editor_preview_draws_hangul_with_the_written_korean_face: no Kore face in this build");
+            return;
+        }
+        let defs = crate::fonts::ui_fonts(crate::i18n::Lang::EN).stack().flat_definitions();
+        let mut fonts = Fonts::new(TextOptions::default(), defs.clone());
+        // Atlas allocation of the glyph "한": the same face laid out again reuses its allocation,
+        // so equality names the face that won without reading private layout state.
+        let glyph = |fonts: &mut Fonts, font: FontId| {
+            let mut view = fonts.with_pixels_per_point(2.0);
+            let galley = view.layout_no_wrap("한".to_owned(), font, Color32::BLACK);
+            galley.rows.first().and_then(|row| row.glyphs.first()).map(|g| (g.uv_rect.min, g.uv_rect.max))
+        };
+        for family in [F::Helvetica, F::Times, F::Courier] {
+            for bold in [false, true] {
+                let head = crate::fonts::korean_writer_face(family, bold).expect("a Korean face");
+                let preview = editor_font(&pdfcraft_engine::AddedText { family, bold, ..Default::default() }, 24.0);
+                // The named family must exist: an unregistered one would silently fall back.
+                assert!(defs.families.contains_key(&preview.family), "{family:?} bold={bold}: {:?} is not registered", preview.family);
+                let got = glyph(&mut fonts, preview);
+                let probe = FontId::new(24.0, FontFamily::Name(head.name().into()));
+                let want = glyph(&mut fonts, probe);
+                assert_eq!(got, want, "{family:?} bold={bold}: Hangul must draw with {} {}, not another Kore face", head.family, head.style);
+            }
+        }
+        // The three plain styles are genuinely three different faces (three glyph sets).
+        let uv = |fonts: &mut Fonts, family: F| glyph(fonts, editor_font(&pdfcraft_engine::AddedText { family, ..Default::default() }, 24.0));
+        let (sans, serif, mono) = (uv(&mut fonts, F::Helvetica), uv(&mut fonts, F::Times), uv(&mut fonts, F::Courier));
+        assert_ne!(sans, serif, "Helvetica and Times must not share a Korean face");
+        assert_ne!(sans, mono, "Courier must not draw the script face too");
+        assert_ne!(serif, mono, "the serif and sans Korean faces must differ");
+    }
 
     /// The job's Hangul run must name the very face the writer picks for the row, so
     /// `fonts::ui_fonts` resolves it to that face's own data; without the faces there is one run

@@ -537,6 +537,18 @@ mod tests {
         assert!(korean_faces_for_style(&[], true, true).is_empty());
     }
 
+    /// A merged checkout (the release and gate input) carries a Korean document face; a build
+    /// without craft-fonts has none, and the replacement path says so rather than drawing `?`.
+    #[test]
+    fn korean_document_face_is_present_in_a_merged_checkout() {
+        if CRAFT_FONTS.is_empty() {
+            eprintln!("skipping korean_document_face_is_present_in_a_merged_checkout: built without craft-fonts");
+            return;
+        }
+        assert!(document_korean_font().is_some(), "a craft-fonts checkout must carry a Kore face for document text");
+        assert_eq!(document_korean_font().map(|f| f.family), Some("NanumGothic"));
+    }
+
     #[test]
     fn korean_apis_match_the_build_input() {
         // Holds with and without CRAFT_FONTS_DIR.

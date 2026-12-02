@@ -68,7 +68,7 @@ impl Script {
 /// Hangul in any form: (old) jamo, compatibility jamo and the syllable blocks. Replacement text
 /// with any of it prefers the Korean craft face (NanumGothic, the default Korean face).
 pub(crate) fn is_korean(c: char) -> bool {
-    matches!(u32::from(c), 0x1100..=0x11FF | 0x3131..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xD7B0..=0xD7FF)
+    matches!(u32::from(c), 0x1100..=0x11FF | 0x3131..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xD7B0..=0xD7FF | 0xFFA0..=0xFFDC)
 }
 
 /// The `/Name` of the Type 3 fonts generated for Japanese text.

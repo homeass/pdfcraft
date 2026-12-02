@@ -1,6 +1,6 @@
 use super::types::{AddedImage, AddedText};
 use super::{
-    Content, EmbeddedFace, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedCluster, ShapedScript, craft_advance,
+    Content, Document, EditError, EmbeddedFace, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedCluster, ShapedScript, craft_advance,
     craft_has, shape_arabic, shape_hebrew, shape_thai,
 };
 use crate::text::is_korean;

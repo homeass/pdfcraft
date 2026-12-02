@@ -106,9 +106,7 @@ fn manifest(dir: &std::path::Path, manifest: &std::path::Path, wasm: bool, stric
         // Chulseokbu Light (869,892), about +0.33 MB over the old Namu Regular+Light plus
         // Chulseokbu Light (2,588,708).
         let korean = has("Kore") && (family == "NanumGothic" || (family == "Hakgyoansim Chulseokbu TTF" && style == "Light"));
-        let web_face = (family == "BIZ UDPGothic" && style == "Regular")
-            || ["Arab", "Telu", "Hebr", "Thai", "Deva"].into_iter().any(has)
-            || korean;
+        let web_face = (family == "BIZ UDPGothic" && style == "Regular") || ["Arab", "Telu", "Hebr", "Thai", "Deva"].into_iter().any(has) || korean;
         if wasm && !web_face {
             continue;
         }
