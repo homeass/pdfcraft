@@ -1,8 +1,8 @@
-# kstyles 체인 버전 업그레이드 프롬프트 v7 (그대로 붙여넣기 — 이름·번호는 에이전트가 계산)
+# kstyles 체인 버전 업그레이드 프롬프트 v8 (그대로 붙여넣기 — 이름·번호는 에이전트가 계산)
 
 
 이 문서는 `github/homeass/pdfcraft`의 비공식 한글 체인을 **지금 버전 → 다음 버전**으로 올릴 때 쓰는 유일한 절차서다.
-`kstyles14`(0.17.0)·`kstyles15`·`kstyles16`(0.18.0)·`kstyles17`(0.18.2)·`kstyles18`(0.19) ·`kstyles19`(0.20.0)·`kstyles20`(0.21.0)·`kstyles21`(0.21.1)·`kstyles22`(0.22.0)까지 실제로 든 비용과 함정을 그대로 반영했다.
+`kstyles14`(0.17.0)·`kstyles15`·`kstyles16`(0.18.0)·`kstyles17`(0.18.2)·`kstyles18`(0.19) ·`kstyles19`(0.20.0)·`kstyles20`(0.21.0)·`kstyles21`(0.21.1)·`kstyles22`(0.22.0)·`kstyles23`(0.23.1)까지 실제로 든 비용과 함정을 그대로 반영했다.
 **아래 블록을 수정 없이 붙여넣으면 된다** — 버전·태그·브랜치·연번은 0단계에서 스스로 구한다.
 
 ```
@@ -18,7 +18,10 @@
 REPO=/Volumes/ExternalSSD/Code/work/pdfcraft (재클론·새 워크트리 금지 — target/ 캐시 유지. 워크트리 경로는 반드시 /tmp 절대경로,
  리비트는 refs/remotes/<remote>/<branch> 한정 표기 — 저장소 안에 `origin/main` 같은 경로가 생기면 push가 엉뚱하게 실패한다.
  경로·리모트명은 머신마다 다르다: 이 Mac Studio는 `/Users/kyuhwanlee/Code/pdfcraft`에 `fork`=homeass(한글 포크),
- `origin`=storytold(업스트림) — 작업 전 `git remote -v`로 먼저 확정한다. `target/` 캐시가 없으면 첫 게이트는 콜드 빌드다)
+ `origin`=storytold(업스트림) — 작업 전 `git remote -v`로 먼저 확정한다. **`gh`는 포크의 부모를 기본 저장소로 잡을 수 있다**
+ (0.23.1 사이클: `gh release create`가 storytold로 가서 "tag not pushed" 실패). `gh repo view -q .nameWithOwner`로 확인하고,
+ homeass면 `gh repo set-default homeass/pdfcraft`를 한 번 실행한 뒤 모든 `gh` 명령을 그 저장소 기준으로 쓴다.
+ `target/` 캐시가 없으면 첫 게이트는 콜드 빌드다)
 `git fetch --all --tags --prune` 후 아래를 계산해서 보고에 적는다:
 - CUR_TAG  : 가장 최근 `v*-kstyles*` 태그가 가리키는 업스트림 베이스 (`git rev-parse <tag>^{}` 의 부모 사슬에서 version 확인)
 - NEXT_TAG : `git tag | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1` 이 CUR보다 새로우면 그것. 없으면 업그레이드 불요 — 중단하고 보고
@@ -59,6 +62,16 @@ REPO=/Volumes/ExternalSSD/Code/work/pdfcraft (재클론·새 워크트리 금지
  새 합성 스크립트를 만들 땐 반드시 **빌드 산출물에 문자열이 들어가는지**로 끝까지 증명한다(단위 테스트 통과로는 부족).
 - 자동 병합된 파일은 심볼 공존 검사(예: `korean_fallback`+`jbig2_work`, `is_korean`+`dict_in_place`, `"ko"`+`inherit`+`images_refused`,
  한글 렌더 테스트+신규 렌더 테스트, `mark_transactions`+한글 편집 테스트, parity 한글 행)
+- **삭제/이사된 파일의 한글 헝크**: 0.23.1은 `crates/ui-egui/src/theme.rs`(+`theme/tests.rs`)를 삭제하고 폰트 API를 craft facade로 옮겼다.
+ `git log --diff-filter=D`로 잡고, 헝크를 새 위치(`crates/ui-egui/src/fonts.rs`)로 **별도 커밋**으로 옮긴다. 리베이스가 "파일 삭제"를
+ 조용히 채택해도 나머지 테스트는 전부 green일 수 있다(0.23.1 실측).
+- **생성 테이블/API 이름**: `CraftFont`→`EmbeddedFace`, `covers`→`has_script`. 워크플로가 생성 파일을 grep으로 세면
+ (macOS의 `grep -c 'CraftFont {'`) 0으로 읽혀 **빌드 green 뒤 릴리스 단계에서** 실패한다. 0.23.1은 `EmbeddedFace {`로 교체.
+- `FacesCx`에서 `over_interface`가 사라져 임베드 소스 한글이 인터페이스 폰트로 폴백하지 않는다 → 폴백은 craft Korean face로만 확인한다.
+- **업스트림 CI에는 Kore 페이스가 없다**(craft-fonts 체크아웃이 일본어 등만 담는다). "병합 입력에 Kore 페이스가 있어야 한다" 단정은
+ `CRAFT_FONTS_REQUIRED` 또는 실제 Kore 페이스가 있을 때만 하고, 없으면 스킵 사유를 출력해야 포크 main CI가 깨지지 않는다.
+- **포트 커밋이 업스트림에 흡수되어 empty가 되면** 근거를 남기고 드롭한다(0.23.1: `install_source_fonts` 소멸, 업스트림 `source_faces`의
+ `!choice_only` 필터가 동작을 이미 보존). `rev-list --count`로 조용한 삭제와 구분한다.
 
 ## 4) 생성파일 규칙
 `ATTRIBUTION.md`는 `cargo xtask assets --write`로만(이름상 `ci`에 없지만 `license-check`가 전체 에셋 검증을 돌려 실효 게이트다;
@@ -73,6 +86,7 @@ REPO=/Volumes/ExternalSSD/Code/work/pdfcraft (재클론·새 워크트리 금지
 `cargo test -p pdfcraft-ui-egui --test it editing` · `--test it korean` · `--test it fonts` · `--test it ime_text` · `--lib i18n` ·
 엔진 e2e `ocr_korean`(Vision 실호출, skip 아니어야 함) · 자동화 `retyping*` ·
 `cargo test -p pdfcraft --bin pdfcraft flatpak`(핀 짝 테스트 — 하비가 `--bin`이라 필터로 못 찾기 일쑤) ·
+`cargo xtask wasm`(build.rs의 wasm 한글 페이스 분기 — CI `cargo xtask ci`가 도는 게이트) ·
 `cargo fmt --all -- --check` · `cargo clippy -p pdfcraft-ui-egui -p pdfcraft-edit -p pdfcraft-render -p pdfcraft-automation --all-targets -- -D warnings` ·
 `cargo xtask assets`+`license-check`+`parity` · `actionlint`+`bash -n`(+ 워크플로 수정 시)
 
@@ -87,10 +101,12 @@ REPO=/Volumes/ExternalSSD/Code/work/pdfcraft (재클론·새 워크트리 금지
 
 ## 7) 배포는 편집이 아니라 dispatch
 워크플로는 `tag`/`ref`/`version`/`label` **입력**을 받는다 → 새 연번은 코드 편집 없이 dispatch로 만든다:
-`gh workflow run kstyles-macos.yml|kstyles-linux-deb.yml|kstyles-windows-zip.yml --ref main -f tag=v<다음>-kstyles<다음연번> -f ref=$BRANCH [-f version=… -f label=…]`
-- 단 dispatch는 **기본 브랜치(main)의 YAML**을 읽는다. 워크플로를 고쳤으면 반드시 main에도 반영하고,
- **`gh run rerun`은 원본 커밋의 YAML을 쓰므로** 수정 후엔 새 dispatch를 쓴다.
-- `gh release download`는 `-p`를 여러 번 주면 마지막만 적용된다 → `--pattern` 반복 + 필요시 `--clobber`.
+`gh workflow run kstyles-macos.yml|kstyles-linux-deb.yml|kstyles-windows-zip.yml --ref $BRANCH -f tag=v<다음>-kstyles<다음연번> -f ref=$BRANCH [-f version=… -f label=…]`
+- dispatch는 **`--ref`의 YAML**을 읽는다. 세 워크플로 모두 `--ref $BRANCH`로 통일한다(0.23.1부터 macOS도). `--ref main`을 쓰면
+ main의 옛 YAML(예: `CraftFont {`를 세는 페이스 게이트)이 돌아 **빌드 green 뒤 릴리스 단계에서** 실패한다. 워크플로를 고쳤으면
+ 브랜치에 push하고, **`gh run rerun`은 원본 커밋의 YAML을 쓰므로** 수정 후엔 새 dispatch를 쓴다.
+- `gh repo view`가 포크 부모(storytold)를 가리키면 `gh repo set-default homeass/pdfcraft`부터. 그래야 `gh release create/upload`가 홈에 붙는다.
+- `gh release download`는 `-p/--pattern`을 반복 지정할 수 있다(문자열 배열). 같은 디렉토리에 다시 받을 땐 `--clobber`.
  `set -e` 아래 `pkill`·파일존재 시 `gh`의 반환값 1이 스크립트를 조용히 중단한다 → `|| true`.
 - 커밋 이메일은 author/committer 모두 `biometal.dr@gmail.com`(GH007). 리베이스 후 `git log --format='%ce' $BASE..HEAD | sort -u`로 확인,
  어긋나면 `filter-branch --env-filter`로 정규화(트리는 0줄 차이여야 함) 후 재조립.
@@ -150,10 +166,15 @@ REPO=/Volumes/ExternalSSD/Code/work/pdfcraft (재클론·새 워크트리 금지
 | 업스트림의 중복 패널 재구축 | ocr Settings 등 포트 블록과 통째로 충돌 | 업스트림 구조 유지 + 포트 델타(`language_available` 등)만 이식 |
 | ko-카탈로그 루프 재구성 | `hangul` vec 선언 이동 → 구(舊) 분기 유지 시 미선언 컴파일 에러 | `cargo check`가 잡으면 `catalog("ko")` 별도 블록 기준으로 루프를 hangul 제외형으로 수정 |
 | 제어 채널 메서드명 | `edit.text`가 아니라 `ui.command id=edit.edit_text` (`ui.click/ui.type/ui.screenshot/ui.inspect/ui.state`) | `ui.commands`로 먼저 확인. 클릭 단위는 pt(1.0 배율에선 px와 동일) |
+| 삭제된 파일의 한글 헝크 | `theme.rs`가 사라졌는데 컴파일·테스트는 green(기능만 조용히 소실) | `--diff-filter=D` 확인 후 새 위치(`fonts.rs`)로 별도 커밋, 기능 테스트로 증명 |
+| 생성 테이블 이름 변경 | 워크플로의 `grep -c 'CraftFont {'`가 0을 세어 **빌드 성공 후** 릴리스 실패 | `EmbeddedFace {` 등 새 심볼로 게이트 갱신, 생성 파일에서 직접 확인 |
+| 업스트림 CI에 한글 페이스 없음 | "Kore 페이스 필수" 단정이 포크 main CI를 깬다 | `CRAFT_FONTS_REQUIRED`/Kore 존재 시에만 단정, 아니면 스킵 사유 출력 |
+| `gh` 기본 저장소가 포크 부모 | `gh release create`가 storytold로 가 "tag not pushed" 404 | `gh repo set-default homeass/pdfcraft` 후 진행 |
+| `it editing` 자동 OCR 실패 | 모델이 있으면 이미지 우클릭 메뉴에 `Recognize text`가 생겨 `can_undo()==None` 단정 실패 | 순정 `v<NEXT_TAG>` 워크트리 + 같은 `assets/models`로 대조해 환경성 확정(0.23.1 실측: 293 passed/1 failed 동일) |
 ```
 
-## 상태 스냅샷 (2026-11-23)
-`v0.22.0-kstyles22`(브랜치 `feat/22.0-kstyles22`, 베이스 태그 `v0.22.0` — trunk 미포함 릴리스이므로
-태그 기준, 포크 main 불변, 71커밋) 배포 완료 — 3종 네이티브 CI success, 릴리스 자산 10종 +
-릴리스 본문 digest표. 설치본 `0.22.0 (kstyles22)` 실행 중(영어 정식판 0.22.0은 app-backups에 보존).
+## 상태 스냅샷 (2026-12-02)
+`v0.23.1-kstyles23`(브랜치 `feat/23.1-kstyles23`, 태그 커밋 `f61a10c29`, 베이스 태그 `v0.23.1` — trunk 미포함 릴리스이므로
+태그 기준, 포크 main 불변, 74커밋) 배포 완료 — 3종 네이티브 CI success(run `46800157649`·`46800162845`·`46800167615`),
+릴리스 자산 11종 + 릴리스 본문 digest표. 설치본 `0.23.1 (kstyles23)` 실행 중, 배포 CLI로 Vision OCR 32 Hangul·3패밀리 렌더 재검증.
 다음 사이클의 `NEXT_TAG`는 `git tag`로 계산한다(하드코딩 금지).
