@@ -198,7 +198,13 @@ pub(super) fn is_hebrew(c: char) -> bool {
 /// A supported non-WinAnsi character that uses the bundled Inter face; the existing Arabic,
 /// Hebrew and Thai faces retain priority for their own scripts.
 pub(super) fn is_inter(c: char) -> bool {
-    !is_arabic(c) && !is_hebrew(c) && !is_thai(c) && !is_korean(c) && !is_bidi_control(c) && !c.is_control() && pdfcraft_fonts::shaped_text::latin_fallback(c)
+    !is_arabic(c)
+        && !is_hebrew(c)
+        && !is_thai(c)
+        && !is_korean(c)
+        && !is_bidi_control(c)
+        && !c.is_control()
+        && pdfcraft_fonts::shaped_text::latin_fallback(c)
 }
 
 /// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
@@ -257,7 +263,6 @@ fn shaped_by_a_face(t: &AddedText) -> bool {
 /// Courier has no Korean craft mono face, so it draws the plain (sans) faces like Helvetica.
 pub(super) fn korean_faces(t: &AddedText) -> Result<Vec<&'static EmbeddedFace>, EditError> {
     crate::text::korean_face_list(t.family, t.bold)
-}
 }
 
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
