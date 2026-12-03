@@ -1,6 +1,6 @@
 use super::layout::{
-    Piece, arabic_error, hebrew_error, is_arabic, is_hebrew, is_inter, is_thai, korean_error, korean_faces, latin_width, norm, shaped_layout, text_rect,
-    thai_error, wrapped,
+    Piece, arabic_error, hebrew_error, is_arabic, is_hebrew, is_inter, is_thai, korean_error, korean_faces, latin_width, norm, shaped_layout,
+    text_rect, thai_error, wrapped,
 };
 use super::types::{AddedText, Align, Family, Ink};
 use super::{
