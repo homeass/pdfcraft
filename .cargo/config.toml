@@ -20,3 +20,7 @@ AWS_LC_SYS_CFLAGS = "-DBORINGSSL_NO_STATIC_INITIALIZER"
 # already in the environment wins (CI sets its own), and a missing checkout only gives the
 # "building without craft-fonts" warning.
 CRAFT_FONTS_DIR = { value = "../craft-fonts", relative = true }
+
+# Fetch git dependencies with the git CLI (libgit2's GnuTLS hits SSL errors on some networks).
+[net]
+git-fetch-with-cli = true
