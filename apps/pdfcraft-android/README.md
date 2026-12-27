@@ -51,11 +51,6 @@ cd apps/pdfcraft-android/android
 
 In PowerShell, quote the property: `.\gradlew.bat installRelease "-Ppdfcraft.abis=arm64-v8a"`.
 
-If `android/gradle/wrapper/gradle-wrapper.jar` is missing, restore it once with
-`./gradle/wrapper/restore-wrapper.sh` before running `./gradlew` (this fork keeps the binary
-as base64 because `feat/android` was pushed over a text-only gateway; see
-`android/gradle/wrapper/README.md`).
-
 The Gradle build runs `cargo ndk … build --release -p pdfcraft-android` (always the release
 profile: a debug engine is too slow), then generates the Kotlin bindings from the library it built.
 The first build compiles the engine for each ABI (several minutes each); after that cargo rebuilds
