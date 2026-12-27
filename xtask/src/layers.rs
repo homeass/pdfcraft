@@ -88,9 +88,11 @@ pub const TABLE: &[(&str, Class)] = &[
     ("oracle", Class::Testkit),
     // L8 apps + tooling
     ("pdfcraft", Class::Exempt),
+    ("android", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("ocr-worker", Class::Exempt),
+    ("android-bindgen", Class::Exempt),
     ("xtask", Class::Exempt),
 ];
 

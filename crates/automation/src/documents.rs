@@ -591,6 +591,7 @@ impl Automation {
     fn applied(&mut self, a: &Args) -> Result<Value> {
         let id = self.doc(a)?.id;
         let errors = self.session.take_js_errors(id);
+        let (alerts, requests) = self.session.take_js_alerts_requests(id);
         let doc = self.doc(a)?;
         let mut out = summary(doc);
         // Text the edit stored as typed but drew with `?` (its font can't draw it): said, not silent.
@@ -599,6 +600,15 @@ impl Automation {
         warnings.extend(errors);
         if !warnings.is_empty() {
             out["warnings"] = json!(warnings);
+        }
+        // What the form's scripts said or asked of the viewer during the edit (a calculation's
+        // alert, a page to show): returned for the front end to show, not left for later.
+        if !alerts.is_empty() {
+            // the messages' text, as the front ends show them
+            out["alerts"] = json!(alerts.iter().map(|m| m.text.as_str()).collect::<Vec<_>>());
+        }
+        if !requests.is_empty() {
+            out["requests"] = json!(requests.iter().map(crate::a11y::form_tools::request_json).collect::<Vec<_>>());
         }
         Ok(out)
     }

@@ -1362,6 +1362,14 @@ impl Session {
         d.js_output.doc_errors.clear();
         std::mem::take(&mut d.js_output.errors)
     }
+
+    /// The alerts and requests the scripts produced, out of what [`Session::take_js_output`]
+    /// returns; the console lines and errors stay for that call. An edit's own result reports
+    /// them here, and a front end still reads the rest from [`Session::take_js_output`].
+    pub fn take_js_alerts_requests(&mut self, id: DocId) -> (Vec<Message>, Vec<Request>) {
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else { return (Vec::new(), Vec::new()) };
+        (std::mem::take(&mut d.js_output.alerts), std::mem::take(&mut d.js_output.requests))
+    }
 }
 
 /// A page's words for form-field detection, in user space (underscore runs split from the
